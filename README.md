@@ -2,7 +2,7 @@
 
 Nova Poshta shipping integration for OpenCart 4.x merchants. Free download with optional Pro license that unlocks premium automation.
 
-**Status:** v1.2.31 — production. Licence checked on the CatCode server, all premium features properly gated. Checkout block appearance is themeable (accent colour, corner radius, light/dark/auto) and renders cleanly on the stock OpenCart `basic` theme.
+**Status:** v1.2.32 — production. Licence checked on the CatCode server, all premium features properly gated. Checkout block appearance is themeable (accent colour, corner radius, light/dark/auto) and renders cleanly on the stock OpenCart `basic` theme.
 
 ## Free features (no license required)
 
@@ -15,6 +15,7 @@ Nova Poshta shipping integration for OpenCart 4.x merchants. Free download with 
 - Per-cart `getQuote()` calls NP API with cart weight + value
 - Auto-shipment recording on order create (event `addOrder/after`)
 - Shipments dashboard in admin: 25 per page, search by order number, waybill, name or phone, status filter
+- Bulk printing with checkboxes from the shipments and orders lists: waybills, markings A4 and Zebra 100×100, delivery notes
 - Automatic TTN creation on order status reaching the configured trigger
 - City + warehouse cache with weekly background sync cron
 - **Themeable checkout block** — accent colour, corner radius (0–28px) and Light / Dark / Auto theme configurable in admin (Appearance section); `Auto` inherits the storefront's Bootstrap variables
@@ -80,6 +81,11 @@ build.ps1                # Compress-Archive helper
 
 ## Changelog
 
+
+### 1.2.32
+- Друк галочками зі списку «Відправлення» і зі списку замовлень: ТТН, маркування A4, маркування Zebra 100×100, видаткові накладні за нашим шаблоном. PDF приходить від Нової Пошти, API-ключ у браузер не потрапляє.
+- Замовлення без ТТН показуються окремо, решту можна надрукувати однією кнопкою. За раз до 100 документів; кілька документів одразу доступні в Pro, по одному друкується без ліцензії.
+- Сторінка «Відправлення» російською; поля пошуку на телефоні 16 px.
 
 ### 1.2.31
 

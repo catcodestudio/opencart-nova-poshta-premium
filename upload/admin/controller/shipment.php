@@ -5,6 +5,7 @@ require_once DIR_EXTENSION . 'nova_poshta_premium/system/library/nova_poshta/cli
 require_once DIR_EXTENSION . 'nova_poshta_premium/system/library/nova_poshta/crypto.php';
 require_once DIR_EXTENSION . 'nova_poshta_premium/system/library/nova_poshta/license.php';
 require_once DIR_EXTENSION . 'nova_poshta_premium/system/library/nova_poshta/ttn.php';
+require_once DIR_EXTENSION . 'nova_poshta_premium/system/library/nova_poshta/printing.php';
 
 class Shipment extends \Opencart\System\Engine\Controller {
 	private function jsonResponse(array $data): void {
@@ -23,6 +24,8 @@ class Shipment extends \Opencart\System\Engine\Controller {
 		$this->document->setTitle($this->language->get('heading_title'));
 
 		$ut = $this->session->data['user_token'];
+
+		\Opencart\System\Library\NovaPoshta\Printing::ensureOrderListEvent($this->db);
 
 		// Opening the list retries waybills queued while the API was down (a few
 		// at a time, and not at all while the breaker says it still is) — on
@@ -142,6 +145,7 @@ class Shipment extends \Opencart\System\Engine\Controller {
 		];
 		$data['back']      = $this->url->link('extension/nova_poshta_premium/shipping/nova_poshta', 'user_token=' . $ut);
 		$data['sync_url']  = $this->url->link('extension/nova_poshta_premium/shipment.syncCod', 'user_token=' . $ut);
+		$data['print_url'] = $this->url->link('extension/nova_poshta_premium/shipment.printDocs', 'user_token=' . $ut);
 
 		// Return TTN and COD reconciliation are Pro. The buttons stay on screen
 		// but disabled, so the merchant can see what a licence adds instead of
@@ -154,6 +158,124 @@ class Shipment extends \Opencart\System\Engine\Controller {
 		$data['footer']      = $this->load->controller('common/footer');
 
 		$this->response->setOutput($this->load->view('extension/nova_poshta_premium/shipment_list', $data));
+	}
+
+	/**
+	 * Print menu on the core orders page (event on its view). Uses the same
+	 * `form` + `formaction` buttons as the core invoice button, so the checked
+	 * rows of #form-order arrive here. A customised template without that button
+	 * simply stays as it is.
+	 */
+	public function orderListInject(string &$route, array &$args, mixed &$output): void {
+		if (!is_string($output) || strpos($output, 'id="np-print-menu"') !== false) {
+			return;
+		}
+		$anchor = strpos($output, 'id="button-invoice"');
+		$end    = $anchor === false ? false : strpos($output, '</button>', $anchor);
+		if ($end === false || !$this->user->hasPermission('access', 'extension/nova_poshta_premium/shipment')) {
+			return;
+		}
+		$this->load->language('extension/nova_poshta_premium/shipment');
+		$url = $this->url->link('extension/nova_poshta_premium/shipment.printDocs', 'user_token=' . $this->session->data['user_token'] . '&source=order');
+
+		$items = '';
+		foreach (['ttn' => 'button_print_ttn', 'marking' => 'button_print_marking', 'zebra' => 'button_print_zebra', 'invoice' => 'button_print_invoice'] as $doc => $label) {
+			$items .= '<li><button type="submit" form="form-order" formaction="' . $url . '" formtarget="_blank" name="doc" value="' . $doc . '" class="dropdown-item">'
+				. htmlspecialchars($this->language->get($label), ENT_QUOTES, 'UTF-8') . '</button></li>';
+		}
+		$title = htmlspecialchars($this->language->get('text_print_menu'), ENT_QUOTES, 'UTF-8');
+		$menu  = ' <div class="btn-group" id="np-print-menu"><button type="button" class="btn btn-info dropdown-toggle" data-bs-toggle="dropdown" title="' . $title . '"><i class="fa-solid fa-barcode"></i></button>'
+			. '<ul class="dropdown-menu dropdown-menu-end"><li><h6 class="dropdown-header">' . $title . '</h6></li>' . $items . '</ul></div>';
+
+		$output = substr_replace($output, '</button>' . $menu, $end, strlen('</button>'));
+	}
+
+	/**
+	 * Print the checked rows of the shipments list or of the orders list.
+	 * Answers in the tab the button opened: a PDF from Nova Poshta, our delivery
+	 * notes, or a short message.
+	 */
+	public function printDocs(): void {
+		$this->load->language('extension/nova_poshta_premium/shipment');
+		$lang = $this->language;
+
+		$post   = $this->request->post;
+		$source = (string)($post['source'] ?? ($this->request->get['source'] ?? ''));
+		$source = $source === 'order' ? 'order' : 'shipment';
+		$doc    = (string)($post['doc'] ?? '');
+		$ids    = \Opencart\System\Library\NovaPoshta\Printing::ids($post['selected'] ?? []);
+		$title  = $lang->get('text_print_title');
+		$base   = 'user_token=' . $this->session->data['user_token'];
+
+		if (!$ids || !\Opencart\System\Library\NovaPoshta\Printing::isDoc($doc)) {
+			$this->response->setOutput(\Opencart\System\Library\NovaPoshta\Printing::notice($title, $lang->get('error_print_none')));
+			return;
+		}
+		if (count($ids) > \Opencart\System\Library\NovaPoshta\Printing::MAX_ITEMS) {
+			$this->response->setOutput(\Opencart\System\Library\NovaPoshta\Printing::notice($title, sprintf($lang->get('error_print_limit'), \Opencart\System\Library\NovaPoshta\Printing::MAX_ITEMS)));
+			return;
+		}
+		if (count($ids) > 1 && !\Opencart\System\Library\NovaPoshta\License::isPro($this->config)) {
+			$link = '<p><a href="' . $this->url->link('extension/nova_poshta_premium/shipping/nova_poshta', $base) . '">' . htmlspecialchars($lang->get('button_try_pro'), ENT_QUOTES, 'UTF-8') . '</a></p>';
+			$this->response->setOutput(\Opencart\System\Library\NovaPoshta\Printing::notice($title, $lang->get('error_print_pro'), $link));
+			return;
+		}
+
+		$items = \Opencart\System\Library\NovaPoshta\Printing::collect($this->db, $source, $ids);
+
+		if ($doc === 'invoice') {
+			$orderIds = [];
+			$ttn      = [];
+			foreach ($items as $item) {
+				$orderIds[] = $item['order_id'];
+				if ($item['number'] !== '') {
+					$ttn[$item['order_id']] = $item['number'];
+				}
+			}
+			$currency = $this->currency;
+			$money = static function ($value, $code, $rate) use ($currency) {
+				return $currency->format((float)$value, (string)$code, (float)$rate);
+			};
+			$docs = \Opencart\System\Library\NovaPoshta\Printing::invoices($this->db, $this->config, array_values(array_unique($orderIds)));
+			$this->response->setOutput($docs ? \Opencart\System\Library\NovaPoshta\Printing::renderInvoices($docs, $lang, $money, $ttn) : \Opencart\System\Library\NovaPoshta\Printing::notice($title, $lang->get('error_print_none')));
+			return;
+		}
+
+		$printable = [];
+		$rest      = [];
+		$skipped   = [];
+		foreach ($items as $item) {
+			if ($item['number'] !== '') {
+				$printable[] = $item;
+				$rest[]      = $item['id'];
+			} else {
+				$skipped[] = '#' . $item['order_id'];
+			}
+		}
+		if (!$printable) {
+			$this->response->setOutput(\Opencart\System\Library\NovaPoshta\Printing::notice($title, $lang->get('error_print_no_ttn')));
+			return;
+		}
+		if ($skipped) {
+			$form = \Opencart\System\Library\NovaPoshta\Printing::repeatForm($this->url->link('extension/nova_poshta_premium/shipment.printDocs', $base), $source, $doc, $rest, sprintf($lang->get('button_print_rest'), count($rest)));
+			$this->response->setOutput(\Opencart\System\Library\NovaPoshta\Printing::notice($title, sprintf($lang->get('text_print_skipped'), implode(', ', $skipped)), $form));
+			return;
+		}
+
+		$key = $this->apiKey();
+		if ($key === '') {
+			$this->response->setOutput(\Opencart\System\Library\NovaPoshta\Printing::notice($title, $lang->get('error_print_key')));
+			return;
+		}
+		$file = \Opencart\System\Library\NovaPoshta\Printing::fetch(\Opencart\System\Library\NovaPoshta\Printing::url($doc, $printable, $key));
+		if (isset($file['error'])) {
+			$this->response->setOutput(\Opencart\System\Library\NovaPoshta\Printing::notice($title, $lang->get('error_print_' . $file['error'])));
+			return;
+		}
+		if (ob_get_level() > 0) { ob_clean(); }
+		$this->response->addHeader('Content-Type: application/pdf');
+		$this->response->addHeader('Content-Disposition: inline; filename="' . \Opencart\System\Library\NovaPoshta\Printing::filename($doc) . '"');
+		$this->response->setOutput($file['pdf']);
 	}
 
 	public function createReturn(): void {
