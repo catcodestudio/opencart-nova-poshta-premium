@@ -1,6 +1,8 @@
 <?php
 namespace Opencart\Admin\Controller\Extension\NovaPoshtaPremium\Shipping;
 
+require_once dirname(__DIR__, 3) . '/system/library/cc_keep.php';
+
 require_once DIR_EXTENSION . 'nova_poshta_premium/system/library/nova_poshta/client.php';
 require_once DIR_EXTENSION . 'nova_poshta_premium/system/library/nova_poshta/crypto.php';
 require_once DIR_EXTENSION . 'nova_poshta_premium/system/library/nova_poshta/cache.php';
@@ -9,6 +11,15 @@ require_once DIR_EXTENSION . 'nova_poshta_premium/system/library/nova_poshta/gua
 require_once DIR_EXTENSION . 'nova_poshta_premium/system/library/nova_poshta/ttn.php';
 
 class NovaPoshta extends \Opencart\System\Engine\Controller {
+	public function __construct(\Opencart\System\Engine\Registry $registry) {
+		parent::__construct($registry);
+
+		// Any request to this screen may change the settings, and the core wipes them on uninstall.
+		if (strpos((string)($this->request->get['route'] ?? ''), 'extension/nova_poshta_premium/shipping/nova_poshta') === 0) {
+			\CcSettingsKeep::mirrorAfter($this->db, 'shipping_nova_poshta');
+		}
+	}
+
 	private function jsonResponse(array $data): void {
 		// Suppress PHP notices/deprecations from leaking into the JSON body
 		// (e.g. core ecb.php curl_close deprecation under PHP 8.5+).
@@ -25,6 +36,8 @@ class NovaPoshta extends \Opencart\System\Engine\Controller {
 	}
 
 	public function install(): void {
+		\CcSettingsKeep::restoreAfter($this->db, 'shipping_nova_poshta');
+
 		$prefix = DB_PREFIX;
 
 		$this->db->query("CREATE TABLE IF NOT EXISTS `{$prefix}np_shipment` (
