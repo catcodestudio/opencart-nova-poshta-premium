@@ -2,7 +2,7 @@
 
 Nova Poshta shipping integration for OpenCart 4.x merchants. Free download with optional Pro license that unlocks premium automation.
 
-**Status:** v1.2.31 — production. Licence checked on the CatCode server, all premium features properly gated. Checkout block appearance is themeable (accent colour, corner radius, light/dark/auto) and renders cleanly on the stock OpenCart `basic` theme.
+**Status:** v1.2.33 — production. Licence checked on the CatCode server, all premium features properly gated. Checkout block appearance is themeable (accent colour, corner radius, light/dark/auto) and renders cleanly on the stock OpenCart `basic` theme.
 
 ## Free features (no license required)
 
@@ -80,6 +80,10 @@ build.ps1                # Compress-Archive helper
 
 ## Changelog
 
+
+### 1.2.33
+
+- Updates keep the settings from this version on. Before updating to this version, note the settings and the licence key, or replace the files over FTP without uninstalling.
 
 ### 1.2.31
 
