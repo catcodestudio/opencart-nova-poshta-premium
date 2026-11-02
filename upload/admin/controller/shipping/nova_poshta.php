@@ -9,6 +9,7 @@ require_once DIR_EXTENSION . 'nova_poshta_premium/system/library/nova_poshta/cac
 require_once DIR_EXTENSION . 'nova_poshta_premium/system/library/nova_poshta/license.php';
 require_once DIR_EXTENSION . 'nova_poshta_premium/system/library/nova_poshta/guard.php';
 require_once DIR_EXTENSION . 'nova_poshta_premium/system/library/nova_poshta/ttn.php';
+require_once DIR_EXTENSION . 'nova_poshta_premium/system/library/nova_poshta/printing.php';
 
 class NovaPoshta extends \Opencart\System\Engine\Controller {
 	public function __construct(\Opencart\System\Engine\Registry $registry) {
@@ -150,7 +151,7 @@ class NovaPoshta extends \Opencart\System\Engine\Controller {
 		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
 		$this->load->model('setting/event');
-		foreach (['nova_poshta_premium_order_added', 'nova_poshta_premium_order_added_slash', 'nova_poshta_premium_order_edited', 'nova_poshta_premium_order_edited_slash', 'nova_poshta_premium_order_history_added', 'nova_poshta_premium_order_history_added_slash', 'nova_poshta_premium_footer_inject'] as $code) {
+		foreach (['nova_poshta_premium_order_added', 'nova_poshta_premium_order_added_slash', 'nova_poshta_premium_order_edited', 'nova_poshta_premium_order_edited_slash', 'nova_poshta_premium_order_history_added', 'nova_poshta_premium_order_history_added_slash', 'nova_poshta_premium_footer_inject', \Opencart\System\Library\NovaPoshta\Printing::EVENT_CODE] as $code) {
 			$this->model_setting_event->deleteEventByCode($code);
 		}
 		// OpenCart 4 fires model events as `model/<route>/<before|after>` — the
@@ -218,6 +219,8 @@ class NovaPoshta extends \Opencart\System\Engine\Controller {
 			'sort_order'  => 10,
 		]);
 
+		\Opencart\System\Library\NovaPoshta\Printing::ensureOrderListEvent($this->db);
+
 		$this->load->model('setting/cron');
 		// Best-effort cleanup of any prior install
 		try { $this->model_setting_cron->deleteCronByCode('nova_poshta_premium_poll'); } catch (\Throwable $e) {}
@@ -253,7 +256,7 @@ class NovaPoshta extends \Opencart\System\Engine\Controller {
 
 	public function uninstall(): void {
 		$this->load->model('setting/event');
-		foreach (['nova_poshta_premium_order_added', 'nova_poshta_premium_order_added_slash', 'nova_poshta_premium_order_edited', 'nova_poshta_premium_order_edited_slash', 'nova_poshta_premium_order_history_added', 'nova_poshta_premium_order_history_added_slash', 'nova_poshta_premium_footer_inject'] as $code) {
+		foreach (['nova_poshta_premium_order_added', 'nova_poshta_premium_order_added_slash', 'nova_poshta_premium_order_edited', 'nova_poshta_premium_order_edited_slash', 'nova_poshta_premium_order_history_added', 'nova_poshta_premium_order_history_added_slash', 'nova_poshta_premium_footer_inject', \Opencart\System\Library\NovaPoshta\Printing::EVENT_CODE] as $code) {
 			try { $this->model_setting_event->deleteEventByCode($code); } catch (\Throwable $e) {}
 		}
 		$this->load->model('setting/cron');
@@ -285,6 +288,8 @@ class NovaPoshta extends \Opencart\System\Engine\Controller {
 		$this->document->setTitle($this->language->get('heading_title'));
 
 		$ut = $this->session->data['user_token'];
+
+		\Opencart\System\Library\NovaPoshta\Printing::ensureOrderListEvent($this->db);
 
 		$data['breadcrumbs'] = [
 			['text' => $this->language->get('text_home'), 'href' => $this->url->link('common/dashboard', 'user_token=' . $ut)],
