@@ -9,8 +9,8 @@ require_once DIR_EXTENSION . 'nova_poshta_premium/system/library/nova_poshta/ttn
 
 class Cron extends \Opencart\System\Engine\Controller {
 	public function pollStatus(): void {
-		// Waybills the API could not take while it was down (any edition: auto-TTN
-		// itself is not Pro). Stops at the first sign it is still down.
+		// Waybills the API could not take while it was down (wherever waybills are
+		// open, see Gate). Stops at the first sign it is still down.
 		\Opencart\System\Library\NovaPoshta\Ttn::retryQueued($this->db, $this->config, 20);
 
 		// Pro feature: automated status polling. Free users see whatever

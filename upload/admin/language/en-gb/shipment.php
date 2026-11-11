@@ -59,3 +59,7 @@ $_['inv_col_price'] = 'Price';
 $_['inv_col_sum'] = 'Total';
 $_['inv_sign_seller'] = 'Dispatched by';
 $_['inv_sign_buyer'] = 'Received by';
+$_['text_pro_ttn']        = 'Waybill (TTN) creation, the shipments log and printing of waybills, markings and delivery notes are part of Pro. Without a licence the module works at checkout: city and branch selection, delivery cost, the city and branch directory.';
+$_['text_readonly_note']  = 'Waybills created earlier are listed below to view and track.';
+$_['text_empty_readonly'] = 'No waybills created.';
+$_['error_ttn_pro']       = 'Printing waybills, markings and delivery notes is part of Pro.';

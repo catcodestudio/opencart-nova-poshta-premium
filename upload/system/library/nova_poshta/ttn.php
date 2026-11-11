@@ -5,6 +5,7 @@ require_once __DIR__ . '/client.php';
 require_once __DIR__ . '/crypto.php';
 require_once __DIR__ . '/cache.php';
 require_once __DIR__ . '/license.php';
+require_once __DIR__ . '/gate.php';
 
 /**
  * Creates the waybill (TTN) for an order and keeps a queue for the ones the
@@ -46,6 +47,11 @@ final class Ttn {
 	 * @return array{state:string, message:string} state: created | queued | error | skipped
 	 */
 	public static function create($db, $config, array $row, bool $interactive = false): array {
+		// Waybills are Pro (or kept by a shop that used them before): every path
+		// that creates one ends here, so the check sits here too.
+		if (!Gate::ttn($db, $config)) {
+			return ['state' => 'skipped', 'message' => 'pro'];
+		}
 		$order_id = (int)$row['order_id'];
 		$shipId   = (int)$row['shipment_id'];
 		$key = Crypto::decrypt(self::setting($config, 'api_key'));
@@ -225,6 +231,9 @@ final class Ttn {
 	 * the API turns out to be down again; returns how many were created.
 	 */
 	public static function retryQueued($db, $config, int $limit = 10): int {
+		if (!Gate::ttn($db, $config)) {
+			return 0;
+		}
 		Guard::bind($db);
 		if (!Guard::canTry()) {
 			return 0; // still inside the pause — don't burn attempts on it

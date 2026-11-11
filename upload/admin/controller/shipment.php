@@ -6,6 +6,7 @@ require_once DIR_EXTENSION . 'nova_poshta_premium/system/library/nova_poshta/cry
 require_once DIR_EXTENSION . 'nova_poshta_premium/system/library/nova_poshta/license.php';
 require_once DIR_EXTENSION . 'nova_poshta_premium/system/library/nova_poshta/ttn.php';
 require_once DIR_EXTENSION . 'nova_poshta_premium/system/library/nova_poshta/printing.php';
+require_once DIR_EXTENSION . 'nova_poshta_premium/system/library/nova_poshta/gate.php';
 
 class Shipment extends \Opencart\System\Engine\Controller {
 	private function jsonResponse(array $data): void {
@@ -26,6 +27,11 @@ class Shipment extends \Opencart\System\Engine\Controller {
 		$ut = $this->session->data['user_token'];
 
 		\Opencart\System\Library\NovaPoshta\Printing::ensureOrderListEvent($this->db);
+
+		// Waybills, this log and printing are Pro (or kept by a shop that used
+		// them before). Without them the page explains that and lists only the
+		// waybills that already exist, to look at and track.
+		$ttnOk = \Opencart\System\Library\NovaPoshta\Gate::ttn($this->db, $this->config);
 
 		// Opening the list retries waybills queued while the API was down (a few
 		// at a time, and not at all while the breaker says it still is) — on
@@ -51,8 +57,11 @@ class Shipment extends \Opencart\System\Engine\Controller {
 
 		// Built once per query: on the OpenCart 4 pdo driver every escape() is a
 		// placeholder bound to the NEXT query only and must not repeat inside it.
-		$where = function () use ($filterQ, $filterStatus, $label) {
+		$where = function () use ($filterQ, $filterStatus, $label, $ttnOk) {
 			$w = array();
+			if (!$ttnOk) {
+				$w[] = "(s.int_doc_number IS NOT NULL AND s.int_doc_number <> '')";
+			}
 			if ($filterQ !== '') {
 				$or = array();
 				foreach (array('s.int_doc_number', 's.return_int_doc_number', "CONCAT_WS(' ', o.firstname, o.lastname)", "CONCAT_WS(' ', o.shipping_firstname, o.shipping_lastname)", 'o.telephone', 's.recipient_phone') as $col) {
@@ -76,9 +85,9 @@ class Shipment extends \Opencart\System\Engine\Controller {
 		$rows  = $this->db->query("SELECT s.*, (" . $label . ") AS status_label, o.firstname, o.lastname, o.telephone, o.shipping_firstname, o.shipping_lastname, o.shipping_city, o.shipping_address_1"
 			. $from . $where() . " ORDER BY s.shipment_id DESC LIMIT " . (($page - 1) * $limit) . ", " . $limit)->rows;
 
-		$data['statuses'] = array_column($this->db->query("SELECT DISTINCT (" . $label . ") AS status_label" . $from . " ORDER BY status_label")->rows, 'status_label');
+		$data['statuses'] = array_column($this->db->query("SELECT DISTINCT (" . $label . ") AS status_label" . $from . ($ttnOk ? '' : " WHERE s.int_doc_number IS NOT NULL AND s.int_doc_number <> ''") . " ORDER BY status_label")->rows, 'status_label');
 
-		$data['shipments'] = array_map(function ($r) use ($ut) {
+		$data['shipments'] = array_map(function ($r) use ($ut, $ttnOk) {
 			// Recipient = the person who collects the parcel: the order's delivery
 			// name (falls back to the buyer) and phone. The branch is shown apart.
 			$name = trim((string)($r['shipping_firstname'] ?? '') . ' ' . (string)($r['shipping_lastname'] ?? ''));
@@ -113,7 +122,7 @@ class Shipment extends \Opencart\System\Engine\Controller {
 				'return_ttn'     => (string)($r['return_int_doc_number'] ?? ''),
 				'created_at'     => $r['created_at'] ?? '',
 				'last_polled_at' => $r['last_polled_at'] ?? '',
-				'can_return'     => !empty($r['int_doc_number']) && empty($r['return_int_doc_number']),
+				'can_return'     => $ttnOk && !empty($r['int_doc_number']) && empty($r['return_int_doc_number']),
 				'return_url'     => $this->url->link('extension/nova_poshta_premium/shipment.createReturn', 'user_token=' . $ut . '&shipment_id=' . (int)$r['shipment_id']),
 			];
 		}, $rows);
@@ -151,6 +160,7 @@ class Shipment extends \Opencart\System\Engine\Controller {
 		// but disabled, so the merchant can see what a licence adds instead of
 		// finding out only after clicking.
 		$data['is_pro']    = \Opencart\System\Library\NovaPoshta\License::isPro($this->config);
+		$data['ttn_ok']    = $ttnOk;
 		$data['settings_url'] = $this->url->link('extension/nova_poshta_premium/shipping/nova_poshta', 'user_token=' . $ut);
 
 		$data['header']      = $this->load->controller('common/header');
@@ -179,9 +189,16 @@ class Shipment extends \Opencart\System\Engine\Controller {
 		$url = $this->url->link('extension/nova_poshta_premium/shipment.printDocs', 'user_token=' . $this->session->data['user_token'] . '&source=order');
 
 		$items = '';
-		foreach (['ttn' => 'button_print_ttn', 'marking' => 'button_print_marking', 'zebra' => 'button_print_zebra', 'invoice' => 'button_print_invoice'] as $doc => $label) {
-			$items .= '<li><button type="submit" form="form-order" formaction="' . $url . '" formtarget="_blank" name="doc" value="' . $doc . '" class="dropdown-item">'
-				. htmlspecialchars($this->language->get($label), ENT_QUOTES, 'UTF-8') . '</button></li>';
+		if (\Opencart\System\Library\NovaPoshta\Gate::ttn($this->db, $this->config)) {
+			foreach (['ttn' => 'button_print_ttn', 'marking' => 'button_print_marking', 'zebra' => 'button_print_zebra', 'invoice' => 'button_print_invoice'] as $doc => $label) {
+				$items .= '<li><button type="submit" form="form-order" formaction="' . $url . '" formtarget="_blank" name="doc" value="' . $doc . '" class="dropdown-item">'
+					. htmlspecialchars($this->language->get($label), ENT_QUOTES, 'UTF-8') . '</button></li>';
+			}
+		} else {
+			// Printing is Pro: say so in the menu instead of hiding it.
+			$settings = $this->url->link('extension/nova_poshta_premium/shipping/nova_poshta', 'user_token=' . $this->session->data['user_token']);
+			$items .= '<li><span class="dropdown-item-text small text-muted" style="max-width:260px;white-space:normal">' . htmlspecialchars($this->language->get('error_ttn_pro'), ENT_QUOTES, 'UTF-8') . '</span></li>'
+				. '<li><a class="dropdown-item" href="' . $settings . '">' . htmlspecialchars($this->language->get('button_try_pro'), ENT_QUOTES, 'UTF-8') . '</a></li>';
 		}
 		$title = htmlspecialchars($this->language->get('text_print_menu'), ENT_QUOTES, 'UTF-8');
 		$menu  = ' <div class="btn-group" id="np-print-menu"><button type="button" class="btn btn-info dropdown-toggle" data-bs-toggle="dropdown" title="' . $title . '"><i class="fa-solid fa-barcode"></i></button>'
@@ -207,6 +224,11 @@ class Shipment extends \Opencart\System\Engine\Controller {
 		$title  = $lang->get('text_print_title');
 		$base   = 'user_token=' . $this->session->data['user_token'];
 
+		if (!\Opencart\System\Library\NovaPoshta\Gate::ttn($this->db, $this->config)) {
+			$link = '<p><a href="' . $this->url->link('extension/nova_poshta_premium/shipping/nova_poshta', $base) . '">' . htmlspecialchars($lang->get('button_try_pro'), ENT_QUOTES, 'UTF-8') . '</a></p>';
+			$this->response->setOutput(\Opencart\System\Library\NovaPoshta\Printing::notice($title, $lang->get('error_ttn_pro'), $link));
+			return;
+		}
 		if (!$ids || !\Opencart\System\Library\NovaPoshta\Printing::isDoc($doc)) {
 			$this->response->setOutput(\Opencart\System\Library\NovaPoshta\Printing::notice($title, $lang->get('error_print_none')));
 			return;

@@ -2,35 +2,34 @@
 
 Nova Poshta shipping integration for OpenCart 4.x merchants. Free download with optional Pro license that unlocks premium automation.
 
-**Status:** v1.2.34 — production. Licence checked on the CatCode server, all premium features properly gated. Checkout block appearance is themeable (accent colour, corner radius, light/dark/auto) and renders cleanly on the stock OpenCart `basic` theme.
+**Status:** v1.3.0 — production. Licence checked on the CatCode server, all premium features properly gated. Checkout block appearance is themeable (accent colour, corner radius, light/dark/auto) and renders cleanly on the stock OpenCart `basic` theme.
 
 ## Free features (no license required)
 
-- OpenCart 4.x native (PSR-namespaced, Twig, events API)
-- Encrypted API key at rest (XOR + per-install secret derivation)
-- Test Connection button (live NP API ping)
-- Sender warehouse selection with city autocomplete
-- Live rate preview (real `InternetDocument.getDocumentPrice`)
-- **Storefront checkout picker** injected on `</body>` — customer chooses NP city + warehouse without leaving the checkout
-- Per-cart `getQuote()` calls NP API with cart weight + value
-- Auto-shipment recording on order create (event `addOrder/after`)
-- Shipments dashboard in admin: 25 per page, search by order number, waybill, name or phone, status filter
-- Bulk printing with checkboxes from the shipments and orders lists: waybills, markings A4 and Zebra 100×100, delivery notes
-- Automatic TTN creation on order status reaching the configured trigger
-- City + warehouse cache with weekly background sync cron
-- **Themeable checkout block** — accent colour, corner radius (0–28px) and Light / Dark / Auto theme configurable in admin (Appearance section); `Auto` inherits the storefront's Bootstrap variables
-- uk-ua + en-gb language files
+The checkout part of the module:
+
+- Connection to Nova Poshta with an API key (encrypted at rest), Test Connection button
+- City search and branch / parcel-locker selection right in the cart (**storefront checkout picker** injected on `</body>`)
+- Local cache of cities and branches with a weekly background sync — instant suggestions, the checkout keeps working while the Nova Poshta API is down
+- Delivery cost: a flat amount or the live Nova Poshta tariff by cart weight and value (`InternetDocument.getDocumentPrice`)
+- uk-ua + en-gb language files, Latin → Cyrillic transliteration of the recipient name
+- **Themeable checkout block** — accent colour, corner radius (0–28px) and Light / Dark / Auto theme (Appearance section); `Auto` inherits the storefront's Bootstrap variables
 - Setup / Re-install button reruns DB+events+cron registration idempotently
 
 ## Pro features (require valid license)
 
-License key purchased separately from https://catcode.com.ua/modules/opencart-nova-poshta-premium/ — **₴2 490, one-time purchase, perpetual licence** (no yearly fees).
+License key purchased separately from https://catcode.com.ua/modules/opencart-nova-poshta-premium/ — **₴2 490, one-time purchase, perpetual licence** (no yearly fees). 7-day trial from the settings page.
 
+- **Waybill (TTN) creation** — automatically when the order reaches the configured status, including a status change made by hand in the order; waybills the API could not take are queued and retried
+- **Shipments log** in admin: 25 per page, search by order number, waybill, name or phone, status filter
+- **Printing** of waybills, markings A4 and Zebra 100×100 and delivery notes — one document or a batch, with checkboxes from the shipments and orders lists
 - **COD reconciliation** — auto-attach `BackwardDelivery` on cash-on-delivery orders; daily payout sync against NP `getDocumentList` (BackwardDeliverySum + MoneyTransferNumber tracked per shipment)
-- **Status polling cron** (hourly) — batch `TrackingDocument.getStatusDocuments` keeps shipment dashboard live
+- **Status polling cron** (hourly) — batch `TrackingDocument.getStatusDocuments` keeps the shipments log live
 - **Return TTN** — one-click return label via `AdditionalServiceGeneral.save` with refusal-of-delivery reason
 - **Outbound webhooks** — HMAC-SHA256 signed POST on status change, exponential backoff retry (5/10/20/40 min)
 - Multi-warehouse sender (configurable per geo-zone/category)
+
+Waybills created earlier stay visible in the shipments log on any edition, to view and track.
 
 ## Compatibility
 
@@ -81,6 +80,10 @@ build.ps1                # Compress-Archive helper
 
 ## Changelog
 
+
+### 1.3.0
+- Free / Pro: Free — оформлення замовлення (підключення за API-ключем, вибір міста й відділення в кошику, кеш міст і відділень, розрахунок вартості доставки, uk/en і транслітерація, вигляд блоку). Pro — створення ТТН (автоматично за статусом замовлення і зі зміни статусу в замовленні), журнал відправлень, друк ТТН, маркувань і видаткових накладних (по одному й пакетом), накладений платіж, зворотні ТТН, автостатуси, вебхуки, кілька складів.
+- Без ліцензії в налаштуваннях, на сторінці «Відправлення» і в меню друку списку замовлень — пояснення і кнопка «Спробувати Pro» (7 днів безкоштовно). Уже створені ТТН видно в журналі для перегляду й відстеження.
 
 ### 1.2.34
 - Друк галочками зі списку «Відправлення» і зі списку замовлень: ТТН, маркування A4, маркування Zebra 100×100, видаткові накладні за нашим шаблоном. PDF приходить від Нової Пошти, API-ключ у браузер не потрапляє.

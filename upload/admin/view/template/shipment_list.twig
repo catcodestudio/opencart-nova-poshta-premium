@@ -19,7 +19,13 @@
     </div>
   </div>
   <div class="container-fluid">
-    {% if not is_pro %}
+    {% if not ttn_ok %}
+    <div class="alert alert-warning d-flex flex-wrap align-items-center gap-2" id="np-ttn-pro">
+      <span class="badge bg-warning text-dark">{{ text_pro_badge }}</span>
+      <span class="flex-grow-1 small">{{ text_pro_ttn }}{% if shipments %} {{ text_readonly_note }}{% endif %}</span>
+      <a href="{{ settings_url }}" class="btn btn-primary btn-sm text-nowrap">{{ button_try_pro }}</a>
+    </div>
+    {% elseif not is_pro %}
     <div class="alert alert-warning d-flex flex-wrap align-items-center gap-2">
       <span class="badge bg-warning text-dark">{{ text_pro_badge }}</span>
       <span class="flex-grow-1 small">{{ text_pro_benefit_shipments }}</span>
@@ -52,7 +58,7 @@
         </form>
         <form id="form-np-print" method="post" action="{{ print_url }}" target="_blank">
         <input type="hidden" name="source" value="shipment"/>
-        {% if shipments %}
+        {% if shipments and ttn_ok %}
         <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
           <span class="small text-muted">{{ text_print_selected }}</span>
           <button type="submit" name="doc" value="ttn" class="btn btn-outline-primary btn-sm button-np-print" disabled><i class="fa-solid fa-print"></i> {{ button_print_ttn }}</button>
@@ -65,7 +71,7 @@
         <table class="table table-bordered table-hover align-middle">
           <thead>
             <tr>
-              <th class="text-center" style="width:1px"><input type="checkbox" id="np-select-all" class="form-check-input" aria-label="{{ text_print_select_all }}"/></th>
+              {% if ttn_ok %}<th class="text-center" style="width:1px"><input type="checkbox" id="np-select-all" class="form-check-input" aria-label="{{ text_print_select_all }}"/></th>{% endif %}
               <th>{{ column_order }}</th>
               <th>{{ column_recipient }}</th>
               <th>{{ column_destination }}</th>
@@ -79,7 +85,7 @@
           <tbody>
             {% for s in shipments %}
               <tr data-shipment-id="{{ s.shipment_id }}">
-                <td class="text-center"><input type="checkbox" name="selected[]" value="{{ s.shipment_id }}" class="form-check-input" aria-label="#{{ s.order_id }}"/></td>
+                {% if ttn_ok %}<td class="text-center"><input type="checkbox" name="selected[]" value="{{ s.shipment_id }}" class="form-check-input" aria-label="#{{ s.order_id }}"/></td>{% endif %}
                 <td><a href="{{ s.order_url }}">#{{ s.order_id }}</a></td>
                 <td style="min-width:150px">
                   {% if s.recipient %}<div>{{ s.recipient|e }}</div>{% endif %}
@@ -123,7 +129,7 @@
                 {% endif %}
               </tr>
             {% else %}
-              <tr><td colspan="{{ has_actions ? 9 : 8 }}" class="text-center text-muted">{{ (filter_q or filter_status) ? text_no_results : text_empty }}</td></tr>
+              <tr><td colspan="{{ (has_actions ? 9 : 8) - (ttn_ok ? 0 : 1) }}" class="text-center text-muted">{{ (filter_q or filter_status) ? text_no_results : (ttn_ok ? text_empty : text_empty_readonly) }}</td></tr>
             {% endfor %}
           </tbody>
         </table>

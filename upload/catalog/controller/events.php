@@ -8,6 +8,7 @@ require_once DIR_EXTENSION . 'nova_poshta_premium/system/library/nova_poshta/cac
 require_once DIR_EXTENSION . 'nova_poshta_premium/system/library/nova_poshta/zones.php';
 require_once DIR_EXTENSION . 'nova_poshta_premium/system/library/nova_poshta/selection.php';
 require_once DIR_EXTENSION . 'nova_poshta_premium/system/library/nova_poshta/ttn.php';
+require_once DIR_EXTENSION . 'nova_poshta_premium/system/library/nova_poshta/gate.php';
 
 class Events extends \Opencart\System\Engine\Controller {
 	/** UTF-8 safe truncate that survives hosts without mbstring. */
@@ -262,7 +263,7 @@ class Events extends \Opencart\System\Engine\Controller {
 
 	/**
 	 * On order status change — if status matches the configured auto-TTN trigger,
-	 * create the TTN. For cash on delivery this runs inside the buyer's own
+	 * create the TTN (Pro, or a shop that kept waybills — see Gate). For cash on delivery this runs inside the buyer's own
 	 * «Confirm order» request, so it must never wait on a dead API: Client gives
 	 * up after a few seconds (or at once while the breaker is open) and the
 	 * shipment goes to the retry queue instead of failing the waybill for good.
@@ -272,6 +273,9 @@ class Events extends \Opencart\System\Engine\Controller {
 		$order_status_id = (int)($args[1] ?? 0);
 		$trigger   = (int)$this->config->get('shipping_nova_poshta_auto_ttn_status_id');
 		if ($order_id <= 0 || $trigger <= 0 || $order_status_id !== $trigger) {
+			return;
+		}
+		if (!\Opencart\System\Library\NovaPoshta\Gate::ttn($this->db, $this->config)) {
 			return;
 		}
 		// Both triggers (4.1 dot / 4.0.2 slash) are registered, and on 4.0.2.x the

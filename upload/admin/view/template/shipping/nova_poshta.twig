@@ -50,7 +50,7 @@
         <div class="alert alert-info d-flex justify-content-between align-items-center mb-3">
           <span><i class="fa-solid fa-tools"></i> {{ text_section_links }}:
             <button type="button" id="button-setup" data-url="{{ setup_url }}" class="btn btn-sm btn-warning ms-2"><i class="fa-solid fa-screwdriver-wrench"></i> {{ button_setup }}</button>
-            <a href="{{ shipments_url }}" class="btn btn-sm btn-info ms-2"><i class="fa-solid fa-truck"></i> {{ button_shipments }}</a>
+            <a href="{{ shipments_url }}" class="btn btn-sm btn-info ms-2"><i class="fa-solid fa-truck"></i> {{ button_shipments }}{% if not ttn_ok %} <span class="badge bg-warning text-dark">{{ text_pro_badge }}</span>{% endif %}</a>
             <span id="setup-result" class="ms-2"></span>
           </span>
         </div>
@@ -101,7 +101,14 @@
             </div>
           </div>
 
-          <h5 class="text-muted mb-3 mt-4"><i class="fa-solid fa-robot"></i> {{ text_section_automation }}</h5>
+          <h5 class="text-muted mb-3 mt-4"><i class="fa-solid fa-robot"></i> {{ text_section_automation }}{% if not ttn_ok %} <span class="badge bg-warning text-dark align-middle">{{ text_pro_badge }}</span>{% endif %}</h5>
+          {% if not ttn_ok %}
+          <div class="alert alert-warning d-flex flex-wrap align-items-center gap-2" id="np-ttn-pro">
+            <span class="flex-grow-1 small">{{ text_ttn_pro }}</span>
+            <button type="button" class="btn btn-primary btn-sm text-nowrap" data-bs-toggle="modal" data-bs-target="#modal-np-pro">{{ button_try_pro }}</button>
+          </div>
+          {% endif %}
+          <fieldset id="np-ttn-fields"{% if not ttn_ok %} disabled{% endif %}>
           <div class="row mb-3">
             <label for="input-sender-cp" class="col-sm-2 col-form-label">{{ entry_sender_counterparty }}</label>
             <div class="col-sm-10">
@@ -150,6 +157,7 @@
               </select>
             </div>
           </div>
+          </fieldset>
 
           <h5 class="text-muted mb-3 mt-4"><i class="fa-solid fa-tag"></i> {{ text_section_pricing }}</h5>
           <div class="row mb-3">
@@ -473,7 +481,8 @@
     if (phone) senderPhone.value = phone;
   });
   // Auto-load counterparties on page load if API key configured but no CP picked yet
-  if (!cpRefHidden.value && document.getElementById('input-api-key').value.trim()) {
+  // (not while the waybill settings are locked: they are only used for waybills).
+  if (!cpRefHidden.value && !cpSel.closest('fieldset[disabled]') && document.getElementById('input-api-key').value.trim()) {
     loadCps();
   }
 

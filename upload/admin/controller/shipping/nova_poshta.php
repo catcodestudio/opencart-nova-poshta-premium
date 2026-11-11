@@ -10,6 +10,7 @@ require_once DIR_EXTENSION . 'nova_poshta_premium/system/library/nova_poshta/lic
 require_once DIR_EXTENSION . 'nova_poshta_premium/system/library/nova_poshta/guard.php';
 require_once DIR_EXTENSION . 'nova_poshta_premium/system/library/nova_poshta/ttn.php';
 require_once DIR_EXTENSION . 'nova_poshta_premium/system/library/nova_poshta/printing.php';
+require_once DIR_EXTENSION . 'nova_poshta_premium/system/library/nova_poshta/gate.php';
 
 class NovaPoshta extends \Opencart\System\Engine\Controller {
 	public function __construct(\Opencart\System\Engine\Registry $registry) {
@@ -339,6 +340,14 @@ class NovaPoshta extends \Opencart\System\Engine\Controller {
 		$license = '\Opencart\System\Library\NovaPoshta\License';
 
 		$data['is_pro']          = $license::isPro($this->config);
+		// Waybills, the shipments log and printing: Pro, or kept by a shop that
+		// used them before (worked out once, on the first run — see Gate).
+		$data['ttn_ok']          = \Opencart\System\Library\NovaPoshta\Gate::ttn($this->db, $this->config);
+		$data['ttn_legacy']      = $data['ttn_ok'] && !$data['is_pro'];
+		if ($data['ttn_legacy']) {
+			$data['text_license_help'] = $this->language->get('text_license_help_legacy');
+			$data['text_notice_pro']   = $this->language->get('text_notice_pro_legacy');
+		}
 		$data['has_license']     = $license::hasKey($this->config);
 		$data['trial_available'] = $license::trialAvailable($this->config);
 		$data['trial_active']    = $license::trialActive($this->config);
@@ -367,11 +376,11 @@ class NovaPoshta extends \Opencart\System\Engine\Controller {
 		// field from the checkout (Settings → Option); say so instead of letting
 		// every waybill fail on an empty phone.
 		$data['np_phone_hint'] = '';
-		if ($this->config->has('config_telephone_display') && (!$this->config->get('config_telephone_display') || !$this->config->get('config_telephone_required'))) {
+		if ($data['ttn_ok'] && $this->config->has('config_telephone_display') && (!$this->config->get('config_telephone_display') || !$this->config->get('config_telephone_required'))) {
 			$data['np_phone_hint'] = sprintf($this->language->get('text_phone_hint'), $this->url->link('setting/setting', 'user_token=' . $this->session->data['user_token']));
 		}
 		$queued = \Opencart\System\Library\NovaPoshta\Ttn::queuedCount($this->db);
-		$data['np_ttn_queued'] = $queued > 0 ? sprintf($this->language->get('text_ttn_queued'), $queued) : '';
+		$data['np_ttn_queued'] = ($queued > 0 && $data['ttn_ok']) ? sprintf($this->language->get('text_ttn_queued'), $queued) : '';
 
 		// The single nudge: shown once the module is actually carrying orders
 		// (switched on and an API key saved), never on a bare install, and
@@ -408,6 +417,9 @@ class NovaPoshta extends \Opencart\System\Engine\Controller {
 
 		if (!$json) {
 			$post = $this->request->post;
+			// Work the waybill flag out from what the shop had BEFORE this save, so
+			// a first save of a fresh install never counts as earlier waybill use.
+			\Opencart\System\Library\NovaPoshta\Gate::legacy($this->db, $this->config);
 			// Encrypt API key at rest if user is changing it (non-empty incoming
 			// → store encrypted). An empty / missing api_key field means "don't
 			// touch what's already saved" — important because OC's editSetting()
@@ -415,6 +427,9 @@ class NovaPoshta extends \Opencart\System\Engine\Controller {
 			$this->load->model('setting/setting');
 			$current = $this->model_setting_setting->getSetting('shipping_nova_poshta');
 			if (!is_array($current)) { $current = []; }
+
+			// Worked out by the module itself, never taken from a form.
+			unset($post[\Opencart\System\Library\NovaPoshta\Gate::KEY]);
 
 			if (!isset($post['shipping_nova_poshta_api_key']) || $post['shipping_nova_poshta_api_key'] === '') {
 				unset($post['shipping_nova_poshta_api_key']);
