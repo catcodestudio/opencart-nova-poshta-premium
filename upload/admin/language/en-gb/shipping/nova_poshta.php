@@ -111,3 +111,5 @@ $_['text_cities_failed'] = 'The city directory is not fully loaded: Nova Poshta 
 $_['text_license_help_legacy'] = 'Perpetual licence from your CatCode account (one-time purchase). Without it waybills are still created on this shop, but cash-on-delivery on the waybill, bulk printing, return waybills, COD payout reconciliation, automatic status updates and webhooks stay off.';
 $_['text_notice_pro_legacy'] = 'Nova Poshta is running. Cash-on-delivery on the waybill, return waybills, payout reconciliation and automatic statuses are Pro — try them free for 7 days.';
 $_['text_ttn_pro'] = 'Waybill (TTN) creation (automatic on an order status), the shipments log and printing of waybills, markings and delivery notes are part of Pro. Without a licence you get city and branch selection in the cart, the delivery cost, the city and branch directory and the block appearance.';
+$_['text_license_trial_over'] = 'The 7-day trial has ended — the Pro features are off.';
+$_['button_buy_license'] = 'Buy a licence';

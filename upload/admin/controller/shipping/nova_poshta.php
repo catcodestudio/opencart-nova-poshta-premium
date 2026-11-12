@@ -348,9 +348,16 @@ class NovaPoshta extends \Opencart\System\Engine\Controller {
 			$data['text_license_help'] = $this->language->get('text_license_help_legacy');
 			$data['text_notice_pro']   = $this->language->get('text_notice_pro_legacy');
 		}
+		// Without Pro the waybill fields are disabled and show nothing stored.
+		if (!$data['ttn_ok']) {
+			foreach ($this->proKeys() as $proKey) {
+				$data[$proKey] = $proKey === 'shipping_nova_poshta_auto_ttn_status_id' ? 0 : '';
+			}
+		}
 		$data['has_license']     = $license::hasKey($this->config);
 		$data['trial_available'] = $license::trialAvailable($this->config);
 		$data['trial_active']    = $license::trialActive($this->config);
+		$data['trial_over']      = $license::trialOver($this->config);
 		$data['trial_days_left'] = $license::trialDaysLeft($this->config);
 		$data['license_expires'] = $license::expiresAt($this->config);
 		$data['license_verdict'] = (string)$this->config->get('shipping_nova_poshta_license_status');
@@ -406,6 +413,11 @@ class NovaPoshta extends \Opencart\System\Engine\Controller {
 		$this->response->setOutput($this->load->view('extension/nova_poshta_premium/shipping/nova_poshta', $data));
 	}
 
+	/** Settings used only to create waybills (Pro, or kept by a shop that used waybills before). */
+	private function proKeys(): array {
+		return ['shipping_nova_poshta_sender_counterparty_ref', 'shipping_nova_poshta_sender_counterparty_name', 'shipping_nova_poshta_sender_contact_ref', 'shipping_nova_poshta_sender_contact_name', 'shipping_nova_poshta_sender_phone', 'shipping_nova_poshta_auto_ttn_status_id'];
+	}
+
 	public function save(): void {
 		$this->load->language('extension/nova_poshta_premium/shipping/nova_poshta');
 
@@ -435,6 +447,20 @@ class NovaPoshta extends \Opencart\System\Engine\Controller {
 				unset($post['shipping_nova_poshta_api_key']);
 			} else {
 				$post['shipping_nova_poshta_api_key'] = \Opencart\System\Library\NovaPoshta\Crypto::encrypt(trim($post['shipping_nova_poshta_api_key']));
+			}
+
+			// The licence state is written by the licence calls only, never by this form.
+			foreach (array_keys($post) as $postKey) {
+				if (strpos($postKey, 'shipping_nova_poshta_license_') === 0 || $postKey === 'shipping_nova_poshta_trial_started') {
+					unset($post[$postKey]);
+				}
+			}
+			// Without Pro the waybill fields are disabled: a save (or a forged POST)
+			// keeps what is stored.
+			if (!\Opencart\System\Library\NovaPoshta\Gate::ttn($this->db, $this->config)) {
+				foreach ($this->proKeys() as $proKey) {
+					unset($post[$proKey]);
+				}
 			}
 
 			// Merge so unposted keys (api_key, license_*, sender_*, etc.) keep

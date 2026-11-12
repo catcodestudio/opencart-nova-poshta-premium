@@ -183,8 +183,31 @@ class License {
 		return false;
 	}
 
+	/**
+	 * A trial key whose 7 days are over, by the date or by the server's last
+	 * answer: Pro is off until a licence is bought. A purchased key, a running
+	 * trial and a shop without a key are never "trial over".
+	 */
+	public static function trialOver($config): bool {
+		if (!self::hasKey($config) || !self::isTrialKey($config) || self::isPro($config)) {
+			return false;
+		}
+		if (self::trialStarted($config) > 0 && self::trialDaysLeft($config) < 1) {
+			return true;
+		}
+		$data = json_decode((string)$config->get('shipping_nova_poshta_license_data'), true);
+		if (!is_array($data)) {
+			return false;
+		}
+		$error = isset($data['error']) ? (string)$data['error'] : '';
+		return !empty($data['expired']) || in_array($error, array('expired', 'trial_expired', 'trial_ended'), true);
+	}
+
 	/** Human-readable status for the settings page. */
 	public static function describe($config): string {
+		if (self::trialOver($config)) {
+			return 'Пробний період закінчився — Pro-функції вимкнено.';
+		}
 		$status    = (string)$config->get('shipping_nova_poshta_license_status');
 		$checkedAt = (string)$config->get('shipping_nova_poshta_license_checked_at');
 		if (self::isOwned($config)) {

@@ -259,6 +259,11 @@
                   </span>
                   {% if license_expires %}<span class="text-muted small">{{ text_license_expires|format(license_expires) }}</span>{% endif %}
                   <button type="button" id="button-license-off" data-url="{{ url_license_deactivate }}" class="btn btn-outline-secondary btn-sm">{{ button_license_off }}</button>
+                {% elseif trial_over %}
+                  <span class="badge bg-warning text-dark">{{ text_license_trial_over }}</span>
+                  <a href="{{ buy_url }}" target="_blank" rel="noopener" class="btn btn-success btn-sm">{{ button_buy_license }}</a>
+                  <button type="button" id="button-license-off" data-url="{{ url_license_deactivate }}" class="btn btn-outline-secondary btn-sm">{{ button_license_remove }}</button>
+                  <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#modal-np-pro">{{ button_try_pro }}</button>
                 {% else %}
                   <span class="badge bg-secondary">{{ text_license_free }}</span>
                   {% if has_license %}

@@ -2,7 +2,7 @@
 
 Nova Poshta shipping integration for OpenCart 4.x merchants. Free download with optional Pro license that unlocks premium automation.
 
-**Status:** v1.3.0 — production. Licence checked on the CatCode server, all premium features properly gated. Checkout block appearance is themeable (accent colour, corner radius, light/dark/auto) and renders cleanly on the stock OpenCart `basic` theme.
+**Status:** v1.3.1 — production. Licence checked on the CatCode server, all premium features properly gated. Checkout block appearance is themeable (accent colour, corner radius, light/dark/auto) and renders cleanly on the stock OpenCart `basic` theme.
 
 ## Free features (no license required)
 
@@ -80,6 +80,10 @@ build.ps1                # Compress-Archive helper
 
 ## Changelog
 
+
+### 1.3.1
+- After the 7-day trial the settings page says the trial has ended and offers to buy a licence.
+- Without a licence the waybill settings (sender profile, contact person, phone, automatic waybill status) show nothing stored, and saving the page keeps them as they were.
 
 ### 1.3.0
 - Free / Pro: Free — оформлення замовлення (підключення за API-ключем, вибір міста й відділення в кошику, кеш міст і відділень, розрахунок вартості доставки, uk/en і транслітерація, вигляд блоку). Pro — створення ТТН (автоматично за статусом замовлення і зі зміни статусу в замовленні), журнал відправлень, друк ТТН, маркувань і видаткових накладних (по одному й пакетом), накладений платіж, зворотні ТТН, автостатуси, вебхуки, кілька складів.
