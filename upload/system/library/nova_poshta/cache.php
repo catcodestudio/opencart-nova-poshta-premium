@@ -137,7 +137,7 @@ class Cache {
 			$cached = self::warehouseRows($db, $cityRef);
 			return array('warehouses' => $cached, 'pending' => !$cached);
 		}
-		$rows = self::downloadWarehouses($db, $cityRef, $apiKey, $budget);
+		$rows = self::downloadWarehouses($db, $cityRef, $apiKey, $budget, $background);
 		// API down or no complete list: leave the cache alone and serve what it has,
 		// however old. «TTL expired + API down right now» used to show the buyer an
 		// empty list instead of last week's working one, and the order stopped.
@@ -158,9 +158,15 @@ class Cache {
 	 * than one page (none today) gets the next pages the same way.
 	 * Null = no complete list.
 	 */
-	private static function downloadWarehouses($db, $cityRef, $apiKey, $budget) {
+	private static function downloadWarehouses($db, $cityRef, $apiKey, $budget, $background = false) {
 		$start = microtime(true);
 		$pause = $budget > self::SYNC_BUDGET ? 3.0 : 0.7;
+		// After-response download: the buyer's request has just failed on this
+		// city, so give the network a moment first — an immediate third failure
+		// in a row would pause the API for the whole shop (Guard).
+		if ($background) {
+			usleep((int)($pause * 1000000));
+		}
 		$rows  = array();
 		$page  = 1;
 		$fails = 0;
