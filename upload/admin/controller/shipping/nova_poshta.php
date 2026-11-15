@@ -37,6 +37,14 @@ class NovaPoshta extends \Opencart\System\Engine\Controller {
 		return $raw === '' ? '' : \Opencart\System\Library\NovaPoshta\Crypto::decrypt($raw);
 	}
 
+	/** What the settings page shows of a saved key: the first 4 and the last 2 characters. */
+	private function keyMask(string $plain): string {
+		$plain = trim($plain);
+		if ($plain === '') return '';
+		if (strlen($plain) < 10) return '••••••';
+		return substr($plain, 0, 4) . '•••' . substr($plain, -2);
+	}
+
 	public function install(): void {
 		\CcSettingsKeep::restoreAfter($this->db, 'shipping_nova_poshta');
 
@@ -312,7 +320,8 @@ class NovaPoshta extends \Opencart\System\Engine\Controller {
 		$data['url_contacts']       = $this->url->link('extension/nova_poshta_premium/shipping/nova_poshta.loadContactPersons', 'user_token=' . $ut);
 		$data['back']           = $this->url->link('marketplace/extension', 'user_token=' . $ut . '&type=shipping');
 
-		$data['shipping_nova_poshta_api_key']              = $this->apiKey();
+		// The saved key never goes back to the browser: only its mask.
+		$data['np_api_key_mask']                           = $this->keyMask($this->apiKey());
 		$data['shipping_nova_poshta_default_cost']         = $this->config->get('shipping_nova_poshta_default_cost');
 		$data['shipping_nova_poshta_live_rate']            = (int)$this->config->get('shipping_nova_poshta_live_rate');
 		$data['shipping_nova_poshta_accent_color']         = (string)($this->config->get('shipping_nova_poshta_accent_color') ?: '#da291c');
@@ -443,10 +452,20 @@ class NovaPoshta extends \Opencart\System\Engine\Controller {
 			// Worked out by the module itself, never taken from a form.
 			unset($post[\Opencart\System\Library\NovaPoshta\Gate::KEY]);
 
-			if (!isset($post['shipping_nova_poshta_api_key']) || $post['shipping_nova_poshta_api_key'] === '') {
-				unset($post['shipping_nova_poshta_api_key']);
+			// The form never holds the saved key: an empty field keeps it, a new
+			// value replaces it, the «remove» checkbox clears it.
+			$newKey   = trim((string)($post['shipping_nova_poshta_api_key'] ?? ''));
+			$clearKey = !empty($post['shipping_nova_poshta_api_key_clear']);
+			unset($post['shipping_nova_poshta_api_key_clear']);
+			if ($newKey !== '') {
+				$post['shipping_nova_poshta_api_key'] = \Opencart\System\Library\NovaPoshta\Crypto::encrypt($newKey);
+				$maskAfter = $this->keyMask($newKey);
+			} elseif ($clearKey) {
+				$post['shipping_nova_poshta_api_key'] = '';
+				$maskAfter = '';
 			} else {
-				$post['shipping_nova_poshta_api_key'] = \Opencart\System\Library\NovaPoshta\Crypto::encrypt(trim($post['shipping_nova_poshta_api_key']));
+				unset($post['shipping_nova_poshta_api_key']);
+				$maskAfter = $this->keyMask($this->apiKey());
 			}
 
 			// The licence state is written by the licence calls only, never by this form.
@@ -468,6 +487,7 @@ class NovaPoshta extends \Opencart\System\Engine\Controller {
 			$merged = array_merge($current, $post);
 			$this->model_setting_setting->editSetting('shipping_nova_poshta', $merged);
 			$json['success'] = $this->language->get('text_success');
+			$json['np_api_key_mask'] = $maskAfter;
 		}
 
 		$this->jsonResponse($json);
