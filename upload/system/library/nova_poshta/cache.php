@@ -21,6 +21,8 @@ class Cache {
 	const SYNC_BUDGET = 7;
 	// Seconds the after-response download and the cron may spend on one city.
 	const BACKGROUND_BUDGET = 25;
+	// Rows per getWarehouses request: a whole big city in one answer.
+	const WAREHOUSE_PAGE = 10000;
 
 	/**
 	 * The 14 cities the checkout widget offers as one-click picks: their branch
@@ -147,65 +149,45 @@ class Cache {
 	}
 
 	/**
-	 * The whole city in one request. Without Limit/Page the API returns every
-	 * branch of the city (info.totalCount says how many: Lviv 3 031, Kyiv 6 600,
-	 * about half a second, gzip ~0.5–1.3 MB). Pages of 500 took 7–14 requests per
-	 * big city, and Nova Poshta answers part of such a burst with «To many
-	 * requests» — one refused page used to leave a fresh shop with an empty list.
-	 * A refused or timed-out answer is asked again while the budget lasts. If the
-	 * API ever cuts the answer (totalCount > rows), the rest comes in pages.
+	 * The whole city in one request: Limit 10 000, Page 1. Without Limit the API
+	 * stops at 6 600 rows (Kyiv has 8 075, info.totalCount says so), with Limit
+	 * 500 a big city took 7–17 requests, and Nova Poshta answers part of such a
+	 * burst with «To many requests» — one refused page used to leave a fresh shop
+	 * with an empty list. One request is ~1 s and ~0.5–1.6 MB with gzip. A refused
+	 * or timed-out answer is asked again while the budget lasts; a city bigger
+	 * than one page (none today) gets the next pages the same way.
 	 * Null = no complete list.
 	 */
 	private static function downloadWarehouses($db, $cityRef, $apiKey, $budget) {
 		$start = microtime(true);
 		$pause = $budget > self::SYNC_BUDGET ? 3.0 : 0.7;
-		for ($try = 0; $try < 5; $try++) {
-			if ($try > 0) {
-				if (Guard::paused() || $budget - (microtime(true) - $start) < $pause + 2) {
-					break;
+		$rows  = array();
+		$page  = 1;
+		$fails = 0;
+		while ($page <= 10) {
+			if ($fails > 0) {
+				if ($fails > 4 || Guard::paused() || $budget - (microtime(true) - $start) < $pause + 2) {
+					return null;
 				}
 				usleep((int)($pause * 1000000));
 			}
 			$left = $budget - (microtime(true) - $start);
 			if ($left < 2) {
-				break;
+				return null;
 			}
 			$client = new Client($apiKey, $db, (int)floor($left));
-			$resp   = $client->call('Address', 'getWarehouses', array('CityRef' => $cityRef));
+			$resp   = $client->call('Address', 'getWarehouses', array('CityRef' => $cityRef, 'Limit' => (string)self::WAREHOUSE_PAGE, 'Page' => (string)$page));
 			if (empty($resp['success']) || !isset($resp['data']) || !is_array($resp['data'])) {
+				$fails++;
 				continue;
 			}
-			$rows = $resp['data'];
-			if (!$rows) {
-				return null;
-			}
+			$chunk = $resp['data'];
+			$rows  = array_merge($rows, $chunk);
 			$total = isset($resp['info']['totalCount']) ? (int)$resp['info']['totalCount'] : 0;
-			if ($total <= count($rows)) {
-				return $rows;
-			}
-			return self::pagedWarehouses($db, $cityRef, $apiKey, $budget - (microtime(true) - $start), $total);
-		}
-		return null;
-	}
-
-	/** Fallback for a cut answer: pages of 500 within what is left of the budget. */
-	private static function pagedWarehouses($db, $cityRef, $apiKey, $budget, $total) {
-		$start = microtime(true);
-		$rows  = array();
-		for ($page = 1; $page <= 40; $page++) {
-			$left = $budget - (microtime(true) - $start);
-			if ($left < 2) {
-				return null;
-			}
-			$client = new Client($apiKey, $db, (int)floor($left));
-			$resp   = $client->call('Address', 'getWarehouses', array('CityRef' => $cityRef, 'Limit' => '500', 'Page' => (string)$page));
-			if (empty($resp['success']) || !isset($resp['data']) || !is_array($resp['data'])) {
-				return null; // a half-downloaded list must not replace a whole one
-			}
-			$rows = array_merge($rows, $resp['data']);
-			if (count($resp['data']) < 500 || count($rows) >= $total) {
+			if (!$chunk || count($chunk) < self::WAREHOUSE_PAGE || ($total > 0 && count($rows) >= $total)) {
 				break;
 			}
+			$page++;
 		}
 		return $rows ? $rows : null;
 	}

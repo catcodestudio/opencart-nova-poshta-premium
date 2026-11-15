@@ -451,6 +451,11 @@
       if (w) w.placeholder = t.loading;
       return new Promise((res) => setTimeout(res, 3000)).then(() => (cityRef === ref ? whFetch(ref, tries + 1) : d));
     }
+    // After a wait the field still says «loading»: put the usual hint back.
+    const w = whInput();
+    if (tries > 0 && w && cityRef === ref && w.placeholder === t.loading) {
+      w.placeholder = (d && d.warehouses && d.warehouses.length) ? t.whReady : (t.whManual || 'Введіть номер або назву відділення…');
+    }
     return d;
   });
 
