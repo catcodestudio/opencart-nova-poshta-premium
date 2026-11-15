@@ -110,6 +110,15 @@ final class Guard {
 		return self::$state = $state;
 	}
 
+	/** Is the API paused right now? Read-only: takes no probe slot. */
+	public static function paused() {
+		if (!self::$db) {
+			return false;
+		}
+		$s = self::load();
+		return $s['open_until'] > time();
+	}
+
 	/** May this request call the API now? Claims the probe slot when the pause is over. */
 	public static function allow(): bool {
 		if (self::$probing || !self::$db) {

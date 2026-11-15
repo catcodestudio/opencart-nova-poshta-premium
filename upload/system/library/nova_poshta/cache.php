@@ -16,6 +16,11 @@ class Cache {
 	private const WAREHOUSE_TTL_DAYS = 7;
 	// Seconds per call for the directory downloads (a Kyiv page is ~500 rows).
 	private const DIRECTORY_TIMEOUT = 8;
+	// Seconds a buyer may wait for a city's branch list (checkout chain stays
+	// under 8 s); past it the picker shows «loading» and asks again.
+	const SYNC_BUDGET = 7;
+	// Seconds the after-response download and the cron may spend on one city.
+	const BACKGROUND_BUDGET = 25;
 
 	/**
 	 * The 14 cities the checkout widget offers as one-click picks: their branch
@@ -99,51 +104,180 @@ class Cache {
 		], $rows);
 	}
 
-	public static function getWarehouses($db, string $cityRef, string $apiKey): array {
+	/**
+	 * Branch list of a city (rows only) — for the admin, waybills and the cron.
+	 */
+	public static function getWarehouses($db, $cityRef, $apiKey, $budget = self::SYNC_BUDGET) {
+		$r = self::warehousesFor($db, $cityRef, $apiKey, $budget);
+		return $r['warehouses'];
+	}
+
+	/**
+	 * Branch list for the checkout: array('warehouses' => rows, 'pending' => bool).
+	 * pending = nothing saved for the city and Nova Poshta gave no complete list
+	 * within the budget (or another request is downloading it right now): the
+	 * picker shows «loading» and asks again, finishInBackground() completes it.
+	 */
+	public static function warehousesFor($db, $cityRef, $apiKey, $budget = self::SYNC_BUDGET, $background = false) {
+		$cityRef = (string)$cityRef;
+		$apiKey  = (string)$apiKey;
 		// Check freshness: any cached row for this city within TTL?
 		$fresh = $db->query("SELECT COUNT(*) AS cnt FROM `" . DB_PREFIX . "np_warehouses` WHERE city_ref = '" . $db->escape($cityRef) . "' AND updated_at > DATE_SUB(NOW(), INTERVAL " . self::WAREHOUSE_TTL_DAYS . " DAY)")->row;
 		if (!empty($fresh) && (int)$fresh['cnt'] > 0) {
-			return self::warehouseRows($db, $cityRef);
+			return array('warehouses' => self::warehouseRows($db, $cityRef), 'pending' => false);
 		}
-		// Miss / stale: fetch live, repopulate, return.
-		if ($apiKey === '' || !self::isRef($cityRef)) return self::warehouseRows($db, $cityRef);
-		$client = new Client($apiKey, $db, self::DIRECTORY_TIMEOUT);
-		// The API returns at most Limit rows and does not say the list was cut:
-		// Kyiv has well over 500 branches and parcel lockers, so without paging
-		// the tail of the list never arrived.
-		$rows = [];
-		$page = 1;
-		$ok   = false;
-		while ($page <= 40) {
-			$resp = $client->call('Address', 'getWarehouses', ['CityRef' => $cityRef, 'Limit' => '500', 'Page' => (string)$page]);
-			if (empty($resp['success']) || !isset($resp['data']) || !is_array($resp['data'])) {
-				$ok = false; // a half-downloaded list must not replace a whole one
-				break;
-			}
-			$ok = true;
-			$chunk = $resp['data'];
-			if (!$chunk) break;
-			$rows = array_merge($rows, $chunk);
-			if (count($chunk) < 500) break;
-			$page++;
+		if ($apiKey === '' || !self::isRef($cityRef)) {
+			return array('warehouses' => self::warehouseRows($db, $cityRef), 'pending' => false);
 		}
-		// API down or empty answer: leave the cache alone and serve what it has,
+		// A download of this city already running in another request: do not ask
+		// the API a second time, wait for it.
+		if (!$background && !self::lockFree($db, $cityRef)) {
+			$cached = self::warehouseRows($db, $cityRef);
+			return array('warehouses' => $cached, 'pending' => !$cached);
+		}
+		$rows = self::downloadWarehouses($db, $cityRef, $apiKey, $budget);
+		// API down or no complete list: leave the cache alone and serve what it has,
 		// however old. «TTL expired + API down right now» used to show the buyer an
 		// empty list instead of last week's working one, and the order stopped.
-		if (!$ok || !$rows) return self::warehouseRows($db, $cityRef);
-		// Wipe stale rows for this city to avoid stale-leftover ghosts.
+		if ($rows === null) {
+			$cached = self::warehouseRows($db, $cityRef);
+			return array('warehouses' => $cached, 'pending' => !$cached);
+		}
+		return array('warehouses' => self::storeWarehouses($db, $cityRef, $rows), 'pending' => false);
+	}
+
+	/**
+	 * The whole city in one request. Without Limit/Page the API returns every
+	 * branch of the city (info.totalCount says how many: Lviv 3 031, Kyiv 6 600,
+	 * about half a second, gzip ~0.5–1.3 MB). Pages of 500 took 7–14 requests per
+	 * big city, and Nova Poshta answers part of such a burst with «To many
+	 * requests» — one refused page used to leave a fresh shop with an empty list.
+	 * A refused or timed-out answer is asked again while the budget lasts. If the
+	 * API ever cuts the answer (totalCount > rows), the rest comes in pages.
+	 * Null = no complete list.
+	 */
+	private static function downloadWarehouses($db, $cityRef, $apiKey, $budget) {
+		$start = microtime(true);
+		$pause = $budget > self::SYNC_BUDGET ? 3.0 : 0.7;
+		for ($try = 0; $try < 5; $try++) {
+			if ($try > 0) {
+				if (Guard::paused() || $budget - (microtime(true) - $start) < $pause + 2) {
+					break;
+				}
+				usleep((int)($pause * 1000000));
+			}
+			$left = $budget - (microtime(true) - $start);
+			if ($left < 2) {
+				break;
+			}
+			$client = new Client($apiKey, $db, (int)floor($left));
+			$resp   = $client->call('Address', 'getWarehouses', array('CityRef' => $cityRef));
+			if (empty($resp['success']) || !isset($resp['data']) || !is_array($resp['data'])) {
+				continue;
+			}
+			$rows = $resp['data'];
+			if (!$rows) {
+				return null;
+			}
+			$total = isset($resp['info']['totalCount']) ? (int)$resp['info']['totalCount'] : 0;
+			if ($total <= count($rows)) {
+				return $rows;
+			}
+			return self::pagedWarehouses($db, $cityRef, $apiKey, $budget - (microtime(true) - $start), $total);
+		}
+		return null;
+	}
+
+	/** Fallback for a cut answer: pages of 500 within what is left of the budget. */
+	private static function pagedWarehouses($db, $cityRef, $apiKey, $budget, $total) {
+		$start = microtime(true);
+		$rows  = array();
+		for ($page = 1; $page <= 40; $page++) {
+			$left = $budget - (microtime(true) - $start);
+			if ($left < 2) {
+				return null;
+			}
+			$client = new Client($apiKey, $db, (int)floor($left));
+			$resp   = $client->call('Address', 'getWarehouses', array('CityRef' => $cityRef, 'Limit' => '500', 'Page' => (string)$page));
+			if (empty($resp['success']) || !isset($resp['data']) || !is_array($resp['data'])) {
+				return null; // a half-downloaded list must not replace a whole one
+			}
+			$rows = array_merge($rows, $resp['data']);
+			if (count($resp['data']) < 500 || count($rows) >= $total) {
+				break;
+			}
+		}
+		return $rows ? $rows : null;
+	}
+
+	/** Replaces the saved list of the city; multi-row inserts keep Kyiv (6 600 rows) under a second. */
+	private static function storeWarehouses($db, $cityRef, array $rows) {
 		$db->query("DELETE FROM `" . DB_PREFIX . "np_warehouses` WHERE city_ref = '" . $db->escape($cityRef) . "'");
-		$out = [];
+		$out  = array();
+		$vals = array();
+		$city = $db->escape($cityRef);
 		foreach ($rows as $row) {
-			$ref  = (string)($row['Ref'] ?? '');
-			$num  = (string)($row['Number'] ?? '');
-			$desc = (string)($row['Description'] ?? '');
-			$type = (string)($row['TypeOfWarehouse'] ?? '');
+			$ref  = (string)(isset($row['Ref']) ? $row['Ref'] : '');
+			$num  = (string)(isset($row['Number']) ? $row['Number'] : '');
+			$desc = (string)(isset($row['Description']) ? $row['Description'] : '');
+			$type = (string)(isset($row['TypeOfWarehouse']) ? $row['TypeOfWarehouse'] : '');
 			if ($ref === '') continue;
-			$db->query("INSERT INTO `" . DB_PREFIX . "np_warehouses` SET ref = '" . $db->escape($ref) . "', city_ref = '" . $db->escape($cityRef) . "', number = '" . $db->escape($num) . "', description = '" . $db->escape($desc) . "', type_ref = '" . $db->escape($type) . "', updated_at = NOW() ON DUPLICATE KEY UPDATE city_ref = VALUES(city_ref), number = VALUES(number), description = VALUES(description), type_ref = VALUES(type_ref), updated_at = VALUES(updated_at)");
-			$out[] = ['ref' => $ref, 'number' => $num, 'description' => $desc, 'type_ref' => $type];
+			$vals[] = "('" . $db->escape($ref) . "', '" . $city . "', '" . $db->escape($num) . "', '" . $db->escape($desc) . "', '" . $db->escape($type) . "', NOW())";
+			$out[]  = array('ref' => $ref, 'number' => $num, 'description' => $desc, 'type_ref' => $type);
+			if (count($vals) >= 300) {
+				self::insertWarehouses($db, $vals);
+				$vals = array();
+			}
+		}
+		if ($vals) {
+			self::insertWarehouses($db, $vals);
 		}
 		return $out;
+	}
+
+	private static function insertWarehouses($db, array $vals) {
+		$db->query("INSERT INTO `" . DB_PREFIX . "np_warehouses` (ref, city_ref, number, description, type_ref, updated_at) VALUES " . implode(', ', $vals) . " ON DUPLICATE KEY UPDATE city_ref = VALUES(city_ref), number = VALUES(number), description = VALUES(description), type_ref = VALUES(type_ref), updated_at = VALUES(updated_at)");
+	}
+
+	private static function lockName($cityRef) {
+		return 'npwh_' . substr(md5(DB_DATABASE . DB_PREFIX . $cityRef), 0, 24);
+	}
+
+	private static function lockFree($db, $cityRef) {
+		$q = $db->query("SELECT IS_FREE_LOCK('" . self::lockName($cityRef) . "') AS f");
+		return !$q || !isset($q->row['f']) || (int)$q->row['f'] === 1;
+	}
+
+	/**
+	 * Completes a pending city after the buyer already has the answer: php-fpm
+	 * sends the response first, then the download gets the longer budget. One
+	 * download per city at a time (named lock). Without php-fpm nothing runs here;
+	 * the picker simply asks again.
+	 */
+	public static function finishInBackground($db, $cityRef, $apiKey) {
+		if (!function_exists('fastcgi_finish_request') || (string)$apiKey === '' || !self::isRef($cityRef)) {
+			return;
+		}
+		register_shutdown_function(function () use ($db, $cityRef, $apiKey) {
+			// Native PHP sessions (OpenCart 2.3) stay locked until the script ends:
+			// release it, or the buyer's next request waits for this download.
+			if (function_exists('session_status') && session_status() === PHP_SESSION_ACTIVE) {
+				session_write_close();
+			}
+			fastcgi_finish_request();
+			ignore_user_abort(true);
+			@set_time_limit(self::BACKGROUND_BUDGET + 30);
+			$lock = self::lockName($cityRef);
+			$got  = $db->query("SELECT GET_LOCK('" . $lock . "', 0) AS l");
+			if (!$got || empty($got->row['l'])) {
+				return;
+			}
+			try {
+				self::warehousesFor($db, $cityRef, $apiKey, self::BACKGROUND_BUDGET, true);
+			} finally {
+				$db->query("SELECT RELEASE_LOCK('" . $lock . "')");
+			}
+		});
 	}
 
 	/**
@@ -174,7 +308,7 @@ class Cache {
 			}
 			// Make the TTL check inside getWarehouses() see the list as stale.
 			$db->query("UPDATE `" . DB_PREFIX . "np_warehouses` SET updated_at = DATE_SUB(NOW(), INTERVAL " . (self::WAREHOUSE_TTL_DAYS + 1) . " DAY) WHERE city_ref = '" . $db->escape($ref) . "'");
-			if (self::getWarehouses($db, $ref, $apiKey)) {
+			if (self::getWarehouses($db, $ref, $apiKey, self::BACKGROUND_BUDGET)) {
 				$done++;
 			}
 		}

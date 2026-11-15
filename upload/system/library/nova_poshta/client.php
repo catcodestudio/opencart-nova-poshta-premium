@@ -64,6 +64,8 @@ class Client {
 		curl_setopt_array($ch, [
 			CURLOPT_RETURNTRANSFER => true,
 			CURLOPT_POST           => true,
+			// gzip: a big city's branch list is ~3 times smaller on the wire.
+			CURLOPT_ENCODING       => '',
 			CURLOPT_HTTPHEADER     => ['Content-Type: application/json', 'Accept: application/json'],
 			CURLOPT_POSTFIELDS     => json_encode($payload, JSON_UNESCAPED_UNICODE),
 			CURLOPT_TIMEOUT        => $this->timeout,

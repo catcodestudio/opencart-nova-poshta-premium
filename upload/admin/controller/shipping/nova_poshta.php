@@ -342,7 +342,8 @@ class NovaPoshta extends \Opencart\System\Engine\Controller {
 		$data['shipping_nova_poshta_sender_contact_name']      = (string)$this->config->get('shipping_nova_poshta_sender_contact_name');
 		$data['shipping_nova_poshta_sender_phone']             = (string)$this->config->get('shipping_nova_poshta_sender_phone');
 		$data['shipping_nova_poshta_auto_ttn_status_id']   = (int)$this->config->get('shipping_nova_poshta_auto_ttn_status_id');
-		$data['shipping_nova_poshta_license_key']          = (string)$this->config->get('shipping_nova_poshta_license_key');
+		// The saved licence key never goes back to the browser: the field stays empty,
+		// its placeholder is the mask, an empty «Activate» re-checks the saved key.
 		$data['shipping_nova_poshta_license_status']       = \Opencart\System\Library\NovaPoshta\License::describe($this->config);
 		$data['shipping_nova_poshta_license_is_pro']       = \Opencart\System\Library\NovaPoshta\License::isPro($this->config);
 
@@ -674,7 +675,10 @@ class NovaPoshta extends \Opencart\System\Engine\Controller {
 		if (!$this->user->hasPermission('modify', 'extension/nova_poshta_premium/shipping/nova_poshta')) {
 			$json['error'] = $this->language->get('error_permission');
 		} else {
-			$key = trim((string)($this->request->post['shipping_nova_poshta_license_key'] ?? $this->config->get('shipping_nova_poshta_license_key')));
+			$key = trim((string)($this->request->post['shipping_nova_poshta_license_key'] ?? ''));
+			if ($key === '') {
+				$key = trim((string)$this->config->get('shipping_nova_poshta_license_key'));
+			}
 			if ($key === '') {
 				$json['error'] = $this->language->get('error_license_empty');
 			} else {

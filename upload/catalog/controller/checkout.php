@@ -38,9 +38,13 @@ class Checkout extends \Opencart\System\Engine\Controller {
 			$this->jsonResponse(['warehouses' => []]);
 			return;
 		}
-		$warehouses = \Opencart\System\Library\NovaPoshta\Cache::getWarehouses($this->db, $cityRef, $this->apiKey());
+		$key = $this->apiKey();
+		$res = \Opencart\System\Library\NovaPoshta\Cache::warehousesFor($this->db, $cityRef, $key);
 		$this->reloadSession();
-		$this->jsonResponse(['warehouses' => $warehouses]);
+		$this->jsonResponse(['warehouses' => $res['warehouses'], 'pending' => $res['pending']]);
+		if ($res['pending']) {
+			\Opencart\System\Library\NovaPoshta\Cache::finishInBackground($this->db, $cityRef, $key);
+		}
 	}
 
 	/**

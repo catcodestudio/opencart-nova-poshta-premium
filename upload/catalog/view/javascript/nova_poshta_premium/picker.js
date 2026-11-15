@@ -442,6 +442,18 @@
     openMenu(menu);
   };
 
+  // A big city's branch list can still be on its way from Nova Poshta: the
+  // server answers «pending» and finishes the download after the response. Ask
+  // again for up to ~18 s, keeping «loading» in the field meanwhile.
+  const whFetch = (ref, tries = 0) => api(cfg.getWarehouses, { city_ref: ref }).then((d) => {
+    if (d && d.pending && !(d.warehouses && d.warehouses.length) && tries < 6 && cityRef === ref) {
+      const w = whInput();
+      if (w) w.placeholder = t.loading;
+      return new Promise((res) => setTimeout(res, 3000)).then(() => (cityRef === ref ? whFetch(ref, tries + 1) : d));
+    }
+    return d;
+  });
+
   const pickCity = (ref, name, area) => {
     cityRef = ref; cityName = name; cityArea = area || ''; serverZoneId = 0;
     cityInput().value = name;
@@ -455,7 +467,7 @@
     warehouses = [];
     renderSummary();
     fillNativeAddress();
-    api(cfg.getWarehouses, { city_ref: ref }).then((d) => {
+    whFetch(ref).then((d) => {
       if (cityRef !== ref) return; // another city was picked meanwhile
       warehouses = (d && d.warehouses) || [];
       // No live list (manual city / API down) — the customer types the branch
@@ -704,7 +716,7 @@
       cityRef = d.city_ref; cityName = d.city_name || ''; cityArea = d.city_area || ''; serverZoneId = d.zone_id || 0;
       cityInput().value = cityName;
       const w = whInput(); w.disabled = false; w.placeholder = t.whReady;
-      api(cfg.getWarehouses, { city_ref: cityRef }).then((r) => {
+      whFetch(cityRef).then((r) => {
         warehouses = (r && r.warehouses) || [];
         if (document.activeElement === w) renderWh(whFiltering ? w.value : '');
       });

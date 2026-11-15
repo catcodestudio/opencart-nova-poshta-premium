@@ -83,6 +83,8 @@ build.ps1                # Compress-Archive helper
 
 ### 1.3.2
 - API key is hidden in settings: the page shows only its first and last characters. Leave the field empty to keep the saved key, type a new one to replace it, or tick «Remove the saved key».
+- Licence key is hidden in the «Try Pro» window the same way; an empty field re-checks the saved key.
+- Branch list of a big city (Kyiv, Lviv) comes in one request and no longer stays empty on the first pick: while Nova Poshta is busy the field says «loading» and the list appears by itself.
 - The «Buy» link opens the module page in the admin language.
 
 ### 1.3.1

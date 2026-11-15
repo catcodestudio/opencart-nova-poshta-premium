@@ -313,7 +313,7 @@
           <div class="tab-pane{{ trial_available ? '' : ' active' }}" id="np-pane-key">
             <p class="small text-muted">{{ text_modal_key_intro }}</p>
             <label class="form-label" for="input-license-key">{{ entry_license_key }}</label>
-            <input type="text" class="form-control mb-3" id="input-license-key" value="{{ shipping_nova_poshta_license_key }}" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off"/>
+            <input type="text" class="form-control mb-3" id="input-license-key" value="" placeholder="{{ license_key_masked ?: 'XXXX-XXXX-XXXX-XXXX' }}" autocomplete="off" spellcheck="false"/>
             <button type="button" class="btn btn-primary w-100 mb-2" id="button-license" data-url="{{ url_license_check }}">{{ button_license }}</button>
             <a href="{{ buy_url }}" target="_blank" rel="noopener" class="btn btn-link w-100 btn-sm">{{ text_modal_buy }}</a>
           </div>
@@ -510,7 +510,9 @@
   });
   // Auto-load counterparties on page load if API key configured but no CP picked yet
   // (not while the waybill settings are locked: they are only used for waybills).
-  if (!cpRefHidden.value && !cpSel.closest('fieldset[disabled]') && document.getElementById('input-api-key').value.trim()) {
+  // The key field is empty when a key is saved (only its mask is on the page).
+  const npHasKey = () => document.getElementById('input-api-key').value.trim() !== '' || document.getElementById('np-api-key-mask').textContent.trim() !== '';
+  if (!cpRefHidden.value && !cpSel.closest('fieldset[disabled]') && npHasKey()) {
     loadCps();
   }
 
