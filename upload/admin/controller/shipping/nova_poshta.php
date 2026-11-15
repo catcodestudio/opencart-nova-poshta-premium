@@ -368,7 +368,7 @@ class NovaPoshta extends \Opencart\System\Engine\Controller {
 		$data['url_license_trial']      = $this->url->link('extension/nova_poshta_premium/shipping/nova_poshta.licenseTrial', 'user_token=' . $this->session->data['user_token']);
 		$data['url_license_deactivate'] = $this->url->link('extension/nova_poshta_premium/shipping/nova_poshta.licenseDeactivate', 'user_token=' . $this->session->data['user_token']);
 		$data['url_dismiss_notice']  = $this->url->link('extension/nova_poshta_premium/shipping/nova_poshta.dismissNotice', 'user_token=' . $this->session->data['user_token']);
-		$data['buy_url']         = 'https://catcode.com.ua/modules/opencart-nova-poshta-premium/';
+		$data['buy_url']         = $this->ccModuleUrl('opencart-nova-poshta-premium');
 
 		// Nova Poshta API outage: say so plainly and say what the shop does meanwhile.
 		\Opencart\System\Library\NovaPoshta\Guard::bind($this->db);
@@ -765,5 +765,16 @@ class NovaPoshta extends \Opencart\System\Engine\Controller {
 			$json['success'] = $this->language->get('text_license_deactivated');
 		}
 		$this->jsonResponse($json);
+	}
+
+	/** Module page on catcode.com.ua in the admin's language (uk / ru / everything else → en). Template: _factory/buylink/oc-module-url.php. */
+	private function ccModuleUrl($slug) {
+		$code = (string)$this->config->get('config_language_admin');
+		if ($code === '') {
+			$code = (string)$this->config->get('config_admin_language');
+		}
+		$lang = strtolower(substr($code, 0, 2));
+		$prefix = ($lang === 'uk' || $lang === 'ua') ? '' : ($lang === 'ru' ? 'ru/' : 'en/');
+		return 'https://catcode.com.ua/' . $prefix . 'modules/' . $slug . '/';
 	}
 }
