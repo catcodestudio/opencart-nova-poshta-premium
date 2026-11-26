@@ -44,6 +44,9 @@ class Client {
 		if (!empty($response['success'])) {
 			return false;
 		}
+		if (self::codUnavailable($response)) {
+			return false; // «Післяплата недоступна» is an answer, not an outage
+		}
 		$errors = is_array($response['errors'] ?? null) ? implode(' ', array_map('strval', $response['errors'])) : '';
 		return (bool)preg_match('/temporar|unavailable|time ?out|timed out|internal server|overload|недоступ|тимчасово|технічн/iu', $errors);
 	}
@@ -208,15 +211,45 @@ class Client {
 			'ContactRecipient' => $contactRef,
 			'RecipientsPhone' => $phone,
 		];
-		// COD: if cod_amount provided, attach BackwardDelivery for cash-on-delivery.
-		if (!empty($args['cod_amount']) && (float)$args['cod_amount'] > 0) {
+		// COD as a cash money transfer back to the sender.
+		$amount = (!empty($args['cod_amount']) && (float)$args['cod_amount'] > 0) ? (string)max((int)round((float)$args['cod_amount']), 1) : '';
+		if ($amount !== '') {
 			$payload['BackwardDeliveryData'] = [[
 				'PayerType'        => 'Recipient',
 				'CargoType'        => 'Money',
-				'RedeliveryString' => (string)max((int)round((float)$args['cod_amount']), 1),
+				'RedeliveryString' => $amount,
 			]];
 		}
-		return $this->call('InternetDocument', 'save', $payload);
+		$resp = $this->call('InternetDocument', 'save', $payload);
+		// A ФОП / company with a Nova Poshta + NovaPay contract gets «Передана послуга
+		// Післяплата недоступна» for the money transfer: such a sender takes COD as
+		// «Контроль оплати» (AfterpaymentOnGoodsCost). Same waybill once more that way.
+		if ($amount !== '' && empty($resp['success']) && self::codUnavailable($resp)
+			&& $this->senderHasPaymentControl((string)$args['sender_ref'])) {
+			unset($payload['BackwardDeliveryData']);
+			$payload['AfterpaymentOnGoodsCost'] = $amount;
+			$resp = $this->call('InternetDocument', 'save', $payload);
+		}
+		return $resp;
+	}
+
+	/** Nova Poshta refused the cash money transfer for this sender. */
+	public static function codUnavailable($resp): bool {
+		$errors = (isset($resp['errors']) && is_array($resp['errors'])) ? implode(' ', array_map('strval', $resp['errors'])) : '';
+		return (bool)preg_match('/Післяплата недоступна|Наложенный платеж недоступен|Backward ?delivery.*(not available|unavailable)/iu', $errors);
+	}
+
+	/** Whether Nova Poshta takes COD from this sender as «Контроль оплати». */
+	public function senderHasPaymentControl(string $senderRef): bool {
+		static $seen = [];
+		if ($senderRef === '') {
+			return false;
+		}
+		if (!isset($seen[$senderRef])) {
+			$resp = $this->call('CounterpartyGeneral', 'getCounterpartyOptions', ['Ref' => $senderRef]);
+			$seen[$senderRef] = !empty($resp['data'][0]['CanAfterpaymentOnGoodsCost']);
+		}
+		return $seen[$senderRef];
 	}
 
 	/**

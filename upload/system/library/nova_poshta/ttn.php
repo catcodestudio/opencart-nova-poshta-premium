@@ -145,7 +145,7 @@ final class Ttn {
 			'weight'                  => $weight,
 			'cost'                    => $cost,
 			'cod_amount'              => $codAmount,
-			'description'             => self::cut(implode(', ', $descParts) ?: 'Order #' . $order_id, 200),
+			'description'             => self::cut(implode(', ', $descParts) ?: 'Order #' . $order_id, 100), // NP: 120 ok, 125 «Description too long»
 			'service_type'            => 'WarehouseWarehouse',
 			'payer_type'              => 'Recipient',
 			'payment_method'          => 'Cash',

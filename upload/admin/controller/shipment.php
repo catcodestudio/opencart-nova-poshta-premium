@@ -362,6 +362,7 @@ class Shipment extends \Opencart\System\Engine\Controller {
 				foreach ($resp['data'] as $row) {
 					$num   = (string)($row['IntDocNumber'] ?? '');
 					$bds   = (float)($row['BackwardDeliverySum'] ?? 0);
+					if ($bds <= 0 && !empty($row['AfterpaymentOnGoodsCost'])) $bds = (float)$row['AfterpaymentOnGoodsCost']; // «Контроль оплати»
 					$mtn   = (string)($row['MoneyTransferNumber'] ?? '');
 					if ($num === '') continue;
 					$this->db->query("UPDATE `" . DB_PREFIX . "np_shipment` SET cod_amount = " . $bds . ", money_transfer_number = '" . $this->db->escape($mtn) . "' WHERE int_doc_number = '" . $this->db->escape($num) . "'");

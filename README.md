@@ -2,7 +2,7 @@
 
 Nova Poshta shipping integration for OpenCart 4.x merchants. Free download with optional Pro license that unlocks premium automation.
 
-**Status:** v1.3.2 — production. Licence checked on the CatCode server, all premium features properly gated. Checkout block appearance is themeable (accent colour, corner radius, light/dark/auto) and renders cleanly on the stock OpenCart `basic` theme.
+**Status:** v1.3.3 — production. Licence checked on the CatCode server, all premium features properly gated. Checkout block appearance is themeable (accent colour, corner radius, light/dark/auto) and renders cleanly on the stock OpenCart `basic` theme.
 
 ## Free features (no license required)
 
@@ -80,6 +80,11 @@ build.ps1                # Compress-Archive helper
 
 ## Changelog
 
+
+### 1.3.3
+- Cash on delivery for a ФОП / company sender: when Nova Poshta answers «Післяплата недоступна» for the money transfer, the waybill is created with «Контроль оплати» (AfterpaymentOnGoodsCost) instead. The COD sum syncs back from it too.
+- That answer is no longer taken for an API outage (it used to pause the API calls).
+- Cargo description is cut to 100 characters (Nova Poshta rejects 125 with «Description too long»).
 
 ### 1.3.2
 - API key is hidden in settings: the page shows only its first and last characters. Leave the field empty to keep the saved key, type a new one to replace it, or tick «Remove the saved key».
